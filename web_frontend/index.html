@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hybrid GA-Random Forest | Klasifikasi Kelas Harga Smartphone</title>
+
+  <!-- Google Fonts (dengan fallback sistem aman bila offline) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Stylesheet Murni CSS3 -->
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Chart.js via CDN untuk Grafik Interaktif -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Kotak Peringatan Ramah (Hidden secara default; muncul hanya bila fetch data_hasil.json gagal) -->
+  <div id="fetch-error-banner" class="fetch-alert" role="alert" hidden>
+    <div class="container fetch-alert__inner">
+      <div class="fetch-alert__icon" aria-hidden="true">⚠️</div>
+      <div class="fetch-alert__content">
+        <h2 class="fetch-alert__title">Gagal Memuat Jembatan Data (<code>data_hasil.json</code>)</h2>
+        <p class="fetch-alert__desc">
+          Browser memblokir pembacaan <code>fetch('data_hasil.json')</code> jika halaman dibuka langsung melalui protokol
+          <code>file:///</code>, atau skrip komputasi Python belum dijalankan.
+        </p>
+        <div class="fetch-alert__steps">
+          <span><strong>Langkah 1:</strong> Pastikan <code>python python_engine/03_hybrid_ga_rf.py</code> sudah dijalankan.</span>
+          <span><strong>Langkah 2:</strong> Buka <code>web_frontend/index.html</code> menggunakan ekstensi <strong>Live Server (Go Live)</strong> di VS Code, atau jalankan <code>python -m http.server 8000</code> di folder <code>web_frontend/</code>.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navigasi Sticky 5 Bagian -->
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a href="#hero-section" class="topbar__brand">
+        <span class="topbar__logo-dot"></span>
+        <span class="topbar__brand-text">GA-RF <span class="topbar__brand-sub">Mobile Price AI</span></span>
+      </a>
+      <nav class="topbar__nav" aria-label="Navigasi Bagian Dashboard">
+        <a href="#hero-section" class="topbar__link">Ikhtisar</a>
+        <a href="#section-performa" class="topbar__link">1. Komparasi Performa</a>
+        <a href="#section-evolusi" class="topbar__link">2. Evolusi GA &amp; Fitur</a>
+        <a href="#section-cm" class="topbar__link">3. Confusion Matrix</a>
+        <a href="#section-simulator" class="topbar__link topbar__link--cta">4. Simulator Prediksi</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- BAGIAN 0: HEADER / HERO RINGKAS                                       -->
+  <!-- ===================================================================== -->
+  <section id="hero-section" class="hero">
+    <div class="container hero__inner">
+      <div class="hero__eyebrow">
+        <span class="pill-tag pill-tag--accent">Tugas Besar Kecerdasan Buatan</span>
+        <span class="pill-tag pill-tag--outline">Offline Compute &rarr; Static JSON Bridge</span>
+      </div>
+
+      <h1 id="meta-judul" class="hero__title">
+        Klasifikasi Kelas Harga Smartphone Berdasarkan Spesifikasi Menggunakan Hybrid GA-Random Forest
+      </h1>
+
+      <p class="hero__subtitle">
+        Integrasi sekuensial <strong>Genetic Algorithm (GA)</strong> sebagai penyeleksi fitur optimal berbasis evolusi kromosom biner
+        dengan <strong>Random Forest Classifier</strong> untuk mereduksi dimensi spesifikasi tanpa mengorbankan akurasi klasifikasi.
+      </p>
+
+      <!-- Badge Ringkasan Dataset -->
+      <div class="hero__badges" aria-label="Ringkasan Dataset dan Metode">
+        <div class="hero-badge">
+          <span class="hero-badge__label">Dataset</span>
+          <strong id="badge-total-data" class="hero-badge__value">2.000 Data (1.600 Latih / 400 Uji)</strong>
+        </div>
+        <div class="hero-badge hero-badge--highlight">
+          <span class="hero-badge__label">Seleksi Dimensi Fitur</span>
+          <strong id="badge-reduksi-fitur" class="hero-badge__value">20 Fitur &rarr; N Fitur Terpilih</strong>
+        </div>
+        <div class="hero-badge">
+          <span class="hero-badge__label">Target Klasifikasi</span>
+          <strong id="badge-kelas-harga" class="hero-badge__value">4 Kelas Harga (0: Low &ndash; 3: Very High)</strong>
+        </div>
+        <div class="hero-badge">
+          <span class="hero-badge__label">Konfigurasi Evolusi GA</span>
+          <strong id="badge-param-ga" class="hero-badge__value">Populasi 20 &bull; 15 Generasi</strong>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="main-content container">
+    <!-- ===================================================================== -->
+    <!-- BAGIAN 1: RINGKASAN & KOMPARASI PERFORMA MODEL                        -->
+    <!-- ===================================================================== -->
+    <section id="section-performa" class="section-block">
+      <div class="section-header">
+        <div>
+          <span class="section-header__kicker">Bagian 1</span>
+          <h2 class="section-header__title">Ringkasan &amp; Komparasi Performa Model</h2>
+        </div>
+        <p class="section-header__desc">
+          Evaluasi objektif pada pembagian data uji identik (400 sampel, <em>Stratified 80:20 Split</em>, <code>random_state=42</code>).
+        </p>
+      </div>
+
+      <!-- 4 KPI Card Utama -->
+      <div class="kpi-grid">
+        <article class="kpi-card kpi-card--primary">
+          <div class="kpi-card__top">
+            <span class="kpi-card__label">Akurasi Uji (Hybrid GA-RF)</span>
+            <span id="kpi-acc-delta" class="delta-badge delta-badge--neutral">-- vs Baseline</span>
+          </div>
+          <div id="kpi-acc-value" class="kpi-card__value">--%</div>
+          <p id="kpi-acc-sub" class="kpi-card__sub">Baseline RF (20 Fitur): --% &bull; 5-Fold CV: --%</p>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-card__top">
+            <span class="kpi-card__label">Macro F1-Score</span>
+            <span id="kpi-f1-delta" class="delta-badge delta-badge--neutral">-- vs Baseline</span>
+          </div>
+          <div id="kpi-f1-value" class="kpi-card__value">--%</div>
+          <p id="kpi-f1-sub" class="kpi-card__sub">Precision: --% &bull; Recall: --%</p>
+        </article>
+
+        <article class="kpi-card kpi-card--emerald">
+          <div class="kpi-card__top">
+            <span class="kpi-card__label">Jumlah Fitur Terpilih</span>
+            <span id="kpi-feat-reduction" class="delta-badge delta-badge--positive">Reduksi --%</span>
+          </div>
+          <div id="kpi-feat-value" class="kpi-card__value">-- <span class="kpi-card__unit">/ 20 Fitur</span></div>
+          <p id="kpi-feat-sub" class="kpi-card__sub">-- fitur kurang relevan berhasil dieliminasi</p>
+        </article>
+
+        <article class="kpi-card">
+          <div class="kpi-card__top">
+            <span class="kpi-card__label">Waktu Pelatihan Model</span>
+            <span id="kpi-time-delta" class="delta-badge delta-badge--neutral">-- dtk</span>
+          </div>
+          <div id="kpi-time-value" class="kpi-card__value">-- <span class="kpi-card__unit">detik</span></div>
+          <p id="kpi-time-sub" class="kpi-card__sub">Baseline RF: -- detik (100 pohon keputusan)</p>
+        </article>
+      </div>
+
+      <!-- Tabel Perbandingan Metrik Lengkap + Grafik Batang Komparasi -->
+      <div class="grid-two-col">
+        <div class="card">
+          <div class="card__header">
+            <h3 class="card__title">Tabel Perbandingan Metrik Utama</h3>
+            <span class="card__subtitle">Baseline RF (20 Fitur) vs Hybrid GA-RF</span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table" id="table-komparasi-utama">
+              <thead>
+                <tr>
+                  <th>Metrik Evaluasi</th>
+                  <th class="text-right">Baseline RF</th>
+                  <th class="text-right highlight-col">Hybrid GA-RF</th>
+                  <th class="text-right">Selisih (&Delta;)</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-komparasi-utama">
+                <tr>
+                  <td colspan="4" class="table-placeholder">Memuat data metrik dari <code>data_hasil.json</code>...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__header">
+            <h3 class="card__title">Grafik Komparasi Metrik Evaluasi</h3>
+            <span class="card__subtitle">Perbandingan Skor Validasi &amp; Data Uji (%)</span>
+          </div>
+          <div class="chart-wrapper">
+            <canvas id="chart-komparasi-metrik" aria-label="Grafik Batang Komparasi Baseline RF vs Hybrid GA-RF"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabel Metrik Per Kelas (Kelas 0 - 3) -->
+      <div class="card mt-lg">
+        <div class="card__header card__header--split">
+          <div>
+            <h3 class="card__title">Rincian Metrik Klasifikasi Per Kelas Harga (Kelas 0 &ndash; 3)</h3>
+            <span class="card__subtitle">Evaluasi Precision, Recall, F1-Score, dan Support pada 400 sampel data uji</span>
+          </div>
+          <div class="segmented-control" role="group" aria-label="Pilih Model untuk Rincian Per Kelas">
+            <button type="button" class="seg-btn active" data-class-view="comparison" id="btn-class-comparison">
+              Berdampingan
+            </button>
+            <button type="button" class="seg-btn" data-class-view="hybrid" id="btn-class-hybrid">
+              Hybrid GA-RF
+            </button>
+            <button type="button" class="seg-btn" data-class-view="baseline" id="btn-class-baseline">
+              Baseline RF
+            </button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="data-table" id="table-per-kelas">
+            <thead id="thead-per-kelas">
+              <tr>
+                <th>Kelas</th>
+                <th> Segmen Harga</th>
+                <th class="text-right">Precision</th>
+                <th class="text-right">Recall</th>
+                <th class="text-right">F1-Score</th>
+                <th class="text-right">Support</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-per-kelas">
+              <tr>
+                <td colspan="6" class="table-placeholder">Memuat rincian metrik per kelas...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- BAGIAN 2: ANALISIS EVOLUSI GA & SELEKSI FITUR                         -->
+    <!-- ===================================================================== -->
+    <section id="section-evolusi" class="section-block">
+      <div class="section-header">
+        <div>
+          <span class="section-header__kicker">Bagian 2</span>
+          <h2 class="section-header__title">Analisis Evolusi Genetic Algorithm &amp; Seleksi Fitur</h2>
+        </div>
+        <p class="section-header__desc">
+          Progres konvergensi nilai <em>fitness</em> selama 15 generasi evolusi dan peringkat kontribusi fitur spesifikasi terpilih.
+        </p>
+      </div>
+
+      <!-- Parameter Bar GA -->
+      <div class="ga-meta-strip" id="ga-parameter-strip">
+        <div class="ga-meta-item">
+          <span class="ga-meta-item__label">Ukuran Populasi</span>
+          <strong id="ga-param-pop">20 Kromosom</strong>
+        </div>
+        <div class="ga-meta-item">
+          <span class="ga-meta-item__label">Total Generasi</span>
+          <strong id="ga-param-gen">15 Generasi</strong>
+        </div>
+        <div class="ga-meta-item">
+          <span class="ga-meta-item__label">Crossover Rate</span>
+          <strong id="ga-param-cx">0.80 (Two-Point)</strong>
+        </div>
+        <div class="ga-meta-item">
+          <span class="ga-meta-item__label">Mutation Rate</span>
+          <strong id="ga-param-mut">0.10 (Bit-Flip)</strong>
+        </div>
+        <div class="ga-meta-item">
+          <span class="ga-meta-item__label">Best Fitness Akhir</span>
+          <strong id="ga-final-fitness" class="mono-accent">--</strong>
+        </div>
+      </div>
+
+      <!-- Grafik Kurva Konvergensi Fitness & Feature Importance -->
+      <div class="grid-two-col">
+        <div class="card">
+          <div class="card__header">
+            <h3 class="card__title">Kurva Konvergensi Fitness GA per Generasi</h3>
+            <span class="card__subtitle">Evolusi <em>Best Fitness</em> vs <em>Average Fitness</em> (Generasi 1 &ndash; 15)</span>
+          </div>
+          <div class="chart-wrapper chart-wrapper--tall">
+            <canvas id="chart-ga-konvergensi" aria-label="Grafik Garis Konvergensi Fitness GA"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card__header">
+            <h3 class="card__title">Peringkat Feature Importance (Hybrid GA-RF)</h3>
+            <span class="card__subtitle">Skor <em>Gini Importance</em> pada subset fitur hasil seleksi GA</span>
+          </div>
+          <div class="chart-wrapper chart-wrapper--tall">
+            <canvas id="chart-feature-importance" aria-label="Grafik Batang Horizontal Feature Importance"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Dua Panel Daftar Pill/Badge: Fitur Dipertahankan vs Fitur Dieliminasi -->
+      <div class="grid-two-col mt-lg">
+        <div class="card feature-panel feature-panel--kept">
+          <div class="card__header card__header--inline">
+            <div>
+              <h3 class="card__title">Fitur Dipertahankan oleh GA (Bit = 1)</h3>
+              <span class="card__subtitle">Spesifikasi paling informatif yang digunakan model Hybrid GA-RF</span>
+            </div>
+            <span id="count-fitur-terpilih" class="count-pill count-pill--kept">0 Fitur</span>
+          </div>
+          <div id="pills-fitur-terpilih" class="pill-cloud">
+            <span class="text-muted">Memuat daftar fitur terpilih...</span>
+          </div>
+        </div>
+
+        <div class="card feature-panel feature-panel--dropped">
+          <div class="card__header card__header--inline">
+            <div>
+              <h3 class="card__title">Fitur Dieliminasi oleh GA (Bit = 0)</h3>
+              <span class="card__subtitle">Spesifikasi redundan/berkorelasi lemah yang dipangkas tanpa menurunkan performa</span>
+            </div>
+            <span id="count-fitur-dieliminasi" class="count-pill count-pill--dropped">0 Fitur</span>
+          </div>
+          <div id="pills-fitur-dieliminasi" class="pill-cloud">
+            <span class="text-muted">Memuat daftar fitur dieliminasi...</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Laci Opsional Aset Grafik Publikasi Statis (300 DPI PNG dari Python) -->
+      <details id="static-assets-drawer" class="static-assets-drawer mt-lg">
+        <summary class="static-assets-drawer__summary">
+          <span>Lihat Lampiran Grafik Eksplorasi Data (EDA) &amp; Publikasi Statis 300 DPI (<code>web_frontend/assets/</code>)</span>
+          <span class="static-assets-drawer__hint">Klik untuk membuka / menutup</span>
+        </summary>
+        <div class="static-assets-grid">
+          <figure class="asset-figure">
+            <img data-src="assets/eda_distribusi_kelas.png" alt="Distribusi 4 Kelas Harga Smartphone" />
+            <figcaption>Distribusi Kelas Target (<code>eda_distribusi_kelas.png</code>)</figcaption>
+          </figure>
+          <figure class="asset-figure">
+            <img data-src="assets/eda_korelasi_fitur.png" alt="Korelasi Pearson 20 Fitur dan Heatmap" />
+            <figcaption>Analisis Korelasi Pearson &amp; Heatmap (<code>eda_korelasi_fitur.png</code>)</figcaption>
+          </figure>
+          <figure class="asset-figure">
+            <img data-src="assets/ga_konvergensi_fitness.png" alt="Kurva Konvergensi Fitness GA 300 DPI" />
+            <figcaption>Kurva Konvergensi Fitness GA (<code>ga_konvergensi_fitness.png</code>)</figcaption>
+          </figure>
+          <figure class="asset-figure">
+            <img data-src="assets/cm_perbandingan.png" alt="Confusion Matrix Perbandingan Baseline vs Hybrid 300 DPI" />
+            <figcaption>Confusion Matrix Baseline vs Hybrid (<code>cm_perbandingan.png</code>)</figcaption>
+          </figure>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- BAGIAN 3: CONFUSION MATRIX 4x4 INTERAKTIF                             -->
+    <!-- ===================================================================== -->
+    <section id="section-cm" class="section-block">
+      <div class="section-header">
+        <div>
+          <span class="section-header__kicker">Bagian 3</span>
+          <h2 class="section-header__title">Confusion Matrix 4&times;4 Interaktif</h2>
+        </div>
+        <p class="section-header__desc">
+          Perbandingan presisi pemetaan kelas aktual vs prediksi pada 400 data uji yang dirender langsung dari matriks JSON.
+          Arahkan kursor pada sel matriks untuk melihat rincian proporsi kesalahan/kebenaran.
+        </p>
+      </div>
+
+      <div class="grid-two-col">
+        <!-- Confusion Matrix Baseline RF -->
+        <div class="card">
+          <div class="card__header card__header--inline">
+            <div>
+              <h3 class="card__title">Baseline Random Forest (20 Fitur)</h3>
+              <span id="cm-subtitle-baseline" class="card__subtitle">Akurasi Uji: --% &bull; Prediksi Tepat: -- / 400</span>
+            </div>
+            <span class="model-tag model-tag--baseline">Baseline</span>
+          </div>
+          <div id="cm-grid-baseline" class="cm-wrapper" aria-label="Confusion Matrix Baseline RF">
+            <p class="table-placeholder">Memuat matriks konfusi Baseline RF...</p>
+          </div>
+        </div>
+
+        <!-- Confusion Matrix Hybrid GA-RF -->
+        <div class="card card--accent-border">
+          <div class="card__header card__header--inline">
+            <div>
+              <h3 class="card__title">Hybrid GA-Random Forest (Subset GA)</h3>
+              <span id="cm-subtitle-hybrid" class="card__subtitle">Akurasi Uji: --% &bull; Prediksi Tepat: -- / 400</span>
+            </div>
+            <span class="model-tag model-tag--hybrid">Hybrid GA-RF</span>
+          </div>
+          <div id="cm-grid-hybrid" class="cm-wrapper" aria-label="Confusion Matrix Hybrid GA-RF">
+            <p class="table-placeholder">Memuat matriks konfusi Hybrid GA-RF...</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="cm-insight-box" class="insight-callout mt-md">
+        <strong>Catatan Interpretasi Matriks:</strong> Sel diagonal utama menunjukkan jumlah smartphone yang diklasifikasikan
+        secara tepat pada kelas harganya (masing-masing kelas memiliki 100 sampel uji). Sel di luar diagonal menunjukkan
+        pergeseran prediksi pada kelas harga yang bersebelahan.
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- BAGIAN 4: SIMULATOR KLASIFIKASI KELAS HARGA SMARTPHONE (2 TAB)        -->
+    <!-- ===================================================================== -->
+    <section id="section-simulator" class="section-block">
+      <div class="section-header">
+        <div>
+          <span class="section-header__kicker">Bagian 4</span>
+          <h2 class="section-header__title">Simulator Klasifikasi Kelas Harga Smartphone</h2>
+        </div>
+        <p class="section-header__desc">
+          Uji performa model pada 40 sampel nyata dari data uji atau simulasikan spesifikasi kustom secara <em>real-time</em> di sisi klien (tanpa server back-end).
+        </p>
+      </div>
+
+      <!-- Navigasi 2 Tab -->
+      <div class="tabs-container card">
+        <div class="tabs-nav" role="tablist" aria-label="Mode Simulator Klasifikasi">
+          <button
+            type="button"
+            id="tab-btn-sampel"
+            class="tab-btn active"
+            role="tab"
+            aria-selected="true"
+            aria-controls="tab-panel-sampel"
+            data-tab-target="tab-panel-sampel"
+          >
+            <span class="tab-btn__badge">Tab A</span>
+            <span class="tab-btn__title">Uji Sampel Nyata Dataset (40 Sampel)</span>
+          </button>
+
+          <button
+            type="button"
+            id="tab-btn-kustom"
+            class="tab-btn"
+            role="tab"
+            aria-selected="false"
+            aria-controls="tab-panel-kustom"
+            data-tab-target="tab-panel-kustom"
+          >
+            <span class="tab-btn__badge">Tab B</span>
+            <span class="tab-btn__title">Simulasi Spesifikasi Kustom (Client-Side Inference)</span>
+          </button>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- TAB A: UJI SAMPEL NYATA DATASET                                 -->
+        <!-- =============================================================== -->
+        <div id="tab-panel-sampel" class="tab-panel active" role="tabpanel" aria-labelledby="tab-btn-sampel">
+          <div class="simulator-toolbar">
+            <div class="simulator-toolbar__field">
+              <label for="select-sampel-uji" class="field-label">Pilih Sampel Uji Nyata (Kelas 0 &ndash; 3):</label>
+              <select id="select-sampel-uji" class="select-input">
+                <option value="">Memuat 40 sampel uji dari JSON...</option>
+              </select>
+            </div>
+            <div class="simulator-toolbar__actions">
+              <button type="button" id="btn-prev-sampel" class="btn btn--ghost" title="Sampel Sebelumnya">&larr; Sebelumnya</button>
+              <button type="button" id="btn-next-sampel" class="btn btn--ghost" title="Sampel Berikutnya">Berikutnya &rarr;</button>
+              <button type="button" id="btn-random-sampel" class="btn btn--secondary">Acak Sampel</button>
+            </div>
+          </div>
+
+          <div class="simulator-layout">
+            <!-- Panel Spesifikasi Sampel -->
+            <div class="sim-subcard">
+              <div class="sim-subcard__header">
+                <h3 class="sim-subcard__title">Profil Spesifikasi Perangkat</h3>
+                <span class="legend-inline">
+                  <span class="legend-dot legend-dot--active"></span> Fitur Aktif GA
+                  <span class="legend-dot legend-dot--ignored"></span> Dieliminasi GA
+                </span>
+              </div>
+              <div id="sampel-spec-grid" class="spec-grid">
+                <!-- Diisi oleh app.js -->
+              </div>
+            </div>
+
+            <!-- Panel Hasil Komparasi Prediksi & Probabilitas -->
+            <div class="sim-subcard sim-subcard--result">
+              <div class="sim-subcard__header">
+                <h3 class="sim-subcard__title">Hasil Evaluasi &amp; Distribusi Probabilitas</h3>
+                <span id="sampel-status-badge" class="verdict-badge verdict-badge--correct">Status: --</span>
+              </div>
+
+              <div class="verdict-cards-row">
+                <div class="verdict-box">
+                  <span class="verdict-box__label">Kelas Aktual (Ground Truth)</span>
+                  <strong id="sampel-aktual-label" class="verdict-box__value">--</strong>
+                </div>
+
+                <div class="verdict-box">
+                  <span class="verdict-box__label">Prediksi Baseline RF (20 Fitur)</span>
+                  <strong id="sampel-baseline-label" class="verdict-box__value">--</strong>
+                  <span id="sampel-baseline-note" class="verdict-box__mini">--</span>
+                </div>
+
+                <div class="verdict-box verdict-box--highlight">
+                  <span class="verdict-box__label">Prediksi Hybrid GA-RF</span>
+                  <strong id="sampel-hybrid-label" class="verdict-box__value">--</strong>
+                  <span id="sampel-hybrid-note" class="verdict-box__mini">--</span>
+                </div>
+              </div>
+
+              <div class="prob-section">
+                <h4 class="prob-section__title">Tingkat Keyakinan (Probabilitas) Hybrid GA-RF per Kelas:</h4>
+                <div id="sampel-prob-bars" class="prob-bars">
+                  <!-- Bar probabilitas 4 kelas diisi oleh app.js -->
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- TAB B: SIMULASI SPESIFIKASI KUSTOM                              -->
+        <!-- =============================================================== -->
+        <div id="tab-panel-kustom" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-kustom" hidden>
+          <div class="custom-intro-bar">
+            <p class="custom-intro-bar__text">
+              Masukkan kombinasi spesifikasi smartphone pada fitur terpilih hasil seleksi GA. Prediksi dieksekusi langsung di browser
+              menggunakan ekspor pohon keputusan (<code>model_trees_export</code>) tanpa memerlukan server back-end.
+            </p>
+            <div class="preset-group" aria-label="Preset Spesifikasi Cepat">
+              <span class="preset-group__label">Preset Cepat:</span>
+              <button type="button" class="chip-btn" data-preset="low">Entry-Level (Kelas 0)</button>
+              <button type="button" class="chip-btn" data-preset="medium">Mid-Range (Kelas 1)</button>
+              <button type="button" class="chip-btn" data-preset="high">Upper-Mid (Kelas 2)</button>
+              <button type="button" class="chip-btn" data-preset="very_high">Flagship (Kelas 3)</button>
+            </div>
+          </div>
+
+          <div class="simulator-layout">
+            <!-- Form Input Slider & Angka Fitur Terpilih GA -->
+            <form id="form-simulasi-kustom" class="sim-subcard" novalidate>
+              <div class="sim-subcard__header">
+                <h3 class="sim-subcard__title">Input Spesifikasi Fitur Terpilih GA</h3>
+                <span id="kustom-feature-count-note" class="text-muted-sm">Default: Nilai Median Dataset</span>
+              </div>
+
+              <div id="kustom-inputs-grid" class="custom-inputs-grid">
+                <!-- Elemen slider + angka dibuat dinamis oleh app.js dari model_trees_export -->
+              </div>
+
+              <div class="form-actions">
+                <button type="submit" id="btn-prediksi-kustom" class="btn btn--primary btn--lg">
+                  Prediksi Kelas Harga
+                </button>
+                <button type="button" id="btn-reset-median" class="btn btn--secondary">
+                  Reset ke Median
+                </button>
+              </div>
+            </form>
+
+            <!-- Panel Output Prediksi Kustom -->
+            <div class="sim-subcard sim-subcard--result">
+              <div class="sim-subcard__header">
+                <h3 class="sim-subcard__title">Hasil Inferensi Pohon Keputusan (Client-Side)</h3>
+                <span id="kustom-trees-badge" class="count-pill count-pill--kept">25 Decision Trees</span>
+              </div>
+
+              <div id="kustom-result-hero" class="prediction-hero prediction-hero--class-2">
+                <span class="prediction-hero__eyebrow">Estimasi Kelas Harga Smartphone</span>
+                <div id="kustom-pred-title" class="prediction-hero__class">Kelas --</div>
+                <div id="kustom-pred-confidence" class="prediction-hero__conf">Keyakinan Ensemble: --%</div>
+              </div>
+
+              <div class="prob-section">
+                <h4 class="prob-section__title">Distribusi Probabilitas Ensemble (Kelas 0 &ndash; 3):</h4>
+                <div id="kustom-prob-bars" class="prob-bars">
+                  <!-- Bar probabilitas 4 kelas diisi oleh app.js -->
+                </div>
+              </div>
+
+              <div id="kustom-dominant-notes" class="dominant-summary">
+                Sesuaikan slider spesifikasi (seperti <code>ram</code>, <code>battery_power</code>, dan resolusi layar), lalu klik
+                <strong>Prediksi Kelas Harga</strong> untuk mengamati perubahan probabilitas secara instan.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <div>
+        <strong>Klasifikasi Kelas Harga Smartphone &mdash; Hybrid GA-Random Forest</strong>
+        <p class="footer__sub">Arsitektur <em>Offline Compute &ndash; Static JSON Bridge</em> (Python Scikit-Learn &rarr; JSON &rarr; Vanilla HTML5/CSS3/JS)</p>
+      </div>
+      <a href="#hero-section" class="footer__top-link">Kembali ke Atas &uarr;</a>
+    </div>
+  </footer>
+
+  <!-- Logika Front-End Statis -->
+  <script src="app.js" defer></script>
+</body>
+</html>
