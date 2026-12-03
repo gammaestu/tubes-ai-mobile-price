@@ -11,7 +11,7 @@
   // Metadata deskriptif untuk ke-20 fitur spesifikasi dataset Mobile Price Classification
   const FEATURE_META = {
     ram: { label: "Kapasitas RAM", unit: "MB", step: 1, isBinary: false },
-    battery_power: { label: "Kapasitas Baterai", unit: "mAh", step: 1, isBinary: false },
+    battery_power: { label: "Daya Baterai", unit: "mAh", step: 1, isBinary: false },
     px_width: { label: "Lebar Resolusi Layar", unit: "px", step: 1, isBinary: false },
     px_height: { label: "Tinggi Resolusi Layar", unit: "px", step: 1, isBinary: false },
     int_memory: { label: "Memori Internal", unit: "GB", step: 1, isBinary: false },
@@ -19,18 +19,58 @@
     clock_speed: { label: "Kecepatan Clock CPU", unit: "GHz", step: 0.1, isBinary: false },
     n_cores: { label: "Jumlah Inti Prosesor", unit: "Core", step: 1, isBinary: false },
     pc: { label: "Kamera Utama (Belakang)", unit: "MP", step: 1, isBinary: false },
-    fc: { label: "Kamera Depan (Selfie)", unit: "MP", step: 1, isBinary: false },
+    fc: { label: "Kamera Depan", unit: "MP", step: 1, isBinary: false },
     sc_h: { label: "Tinggi Fisik Layar", unit: "cm", step: 1, isBinary: false },
     sc_w: { label: "Lebar Fisik Layar", unit: "cm", step: 1, isBinary: false },
     m_dep: { label: "Ketebalan Bodi", unit: "cm", step: 0.1, isBinary: false },
     talk_time: { label: "Waktu Bicara Baterai", unit: "jam", step: 1, isBinary: false },
-    blue: { label: "Dukungan Bluetooth", unit: "", step: 1, isBinary: true },
+    blue: { label: "Konektivitas Bluetooth", unit: "", step: 1, isBinary: true },
     dual_sim: { label: "Dukungan Dual SIM", unit: "", step: 1, isBinary: true },
     four_g: { label: "Jaringan 4G LTE", unit: "", step: 1, isBinary: true },
     three_g: { label: "Jaringan 3G", unit: "", step: 1, isBinary: true },
     touch_screen: { label: "Layar Sentuh", unit: "", step: 1, isBinary: true },
     wifi: { label: "Konektivitas Wi-Fi", unit: "", step: 1, isBinary: true },
   };
+
+  // Konfigurasi Preset Spesifikasi Kustom (Tab B)
+  const CUSTOM_PRESETS = {
+    low: {
+      ram: 500,
+      battery_power: 750,
+      px_width: 650,
+      px_height: 320,
+      sc_h: 9,
+      fc: 1,
+      dual_sim: 0,
+      blue: 0,
+      three_g: 0,
+    },
+    medium: {
+      ram: 1750,
+      battery_power: 1200,
+      px_width: 1200,
+      px_height: 650,
+      sc_h: 13,
+      fc: 5,
+      dual_sim: 1,
+      blue: 1,
+      three_g: 1,
+    },
+    flagship: {
+      ram: 3800,
+      battery_power: 1900,
+      px_width: 1900,
+      px_height: 1500,
+      sc_h: 17,
+      fc: 14,
+      dual_sim: 1,
+      blue: 1,
+      three_g: 1,
+    },
+  };
+
+  const NUMERIC_DISPLAY_ORDER = ["ram", "battery_power", "px_width", "px_height", "sc_h", "fc"];
+  const BINARY_DISPLAY_ORDER = ["dual_sim", "blue", "three_g"];
 
   const DEFAULT_CLASS_LABELS = {
     0: "Low Cost",
@@ -759,23 +799,32 @@
   // ============================================================================
   // HELPER RENDER PROGRESS BAR PROBABILITAS 4 KELAS
   // ============================================================================
-  function renderProbabilityBars(containerEl, probabilities, labelMap, highlightClass) {
+  function renderProbabilityBars(containerEl, probabilities, labelMap, highlightClass, options = {}) {
     if (!containerEl) return;
+    const digits = options.digits ?? 2;
+
     containerEl.innerHTML = [0, 1, 2, 3]
       .map((clsIdx) => {
         const prob = Math.max(0, Math.min(1, Number(probabilities[clsIdx] || 0)));
-        const pctText = (prob * 100).toFixed(2);
+        const pctWidth = (prob * 100).toFixed(2);
+        const pctText = (prob * 100).toFixed(digits);
         const isWinner = clsIdx === highlightClass;
-        const label = `${clsIdx} — ${getClassLabel(clsIdx, labelMap)}`;
+        const label = `Kelas ${clsIdx} — ${getClassLabel(clsIdx, labelMap)}`;
+        const rowClass = isWinner
+          ? `prob-row prob-row--winner prob-row--winner-${clsIdx}`
+          : "prob-row";
 
         return `
-          <div class="prob-row">
+          <div class="${rowClass}">
             <div class="prob-row__meta">
-              <span>${escapeHtml(label)} ${isWinner ? "&#9733;" : ""}</span>
+              <span class="prob-row__label-wrap">
+                <span>${escapeHtml(label)}</span>
+                ${isWinner ? `<span class="prob-winner-tag">&#9733; Pemenang</span>` : ""}
+              </span>
               <span class="prob-row__pct">${pctText}%</span>
             </div>
             <div class="prob-track">
-              <div class="prob-fill prob-fill--${clsIdx}" style="width: ${pctText}%;"></div>
+              <div class="prob-fill prob-fill--${clsIdx}" style="width: ${pctWidth}%;"></div>
             </div>
           </div>
         `;
@@ -898,32 +947,42 @@
   }
 
   // ============================================================================
-  // 6. SIMULATOR TAB B: INFERENSI KUSTOM CLIENT-SIDE (predictFromTrees)
+  // 6. SIMULATOR TAB B: INFERENSI KUSTOM CLIENT-SIDE & PENJELASAN FAKTOR UTAMA
   // ============================================================================
   /**
    * Menelusuri seluruh pohon keputusan yang diekspor dari model Hybrid GA-RF Python
    * (`while node is not leaf: go left if val <= threshold else right`),
-   * menjumlahkan distribusi kelas seluruh pohon, dan mengembalikan prediksi & probabilitas.
+   * menghitung rata-rata probabilitas 4 kelas (soft voting) serta suara mayoritas
+   * per pohon (hard voting per simpul daun).
    *
    * @param {number[]} inputVector - Nilai fitur berurutan sesuai `model_trees_export.features`
    * @param {Array<Object>} trees - Array struktur pohon `{feature, threshold, left, right, value}`
-   * @returns {{predictedClass: number, confidence: number, probabilities: number[], treeVotes: number[]}}
+   * @returns {{
+   *   predictedClass: number,
+   *   confidence: number,
+   *   probabilities: number[],
+   *   agreeingTrees: number,
+   *   totalTrees: number,
+   *   treeVotesPerClass: number[]
+   * }}
    */
   function predictFromTrees(inputVector, trees) {
     const classProbSums = [0, 0, 0, 0];
-    const treeVotes = [0, 0, 0, 0];
-    const numTrees = Array.isArray(trees) ? trees.length : 0;
+    const treeVotesPerClass = [0, 0, 0, 0];
+    const totalTrees = Array.isArray(trees) ? trees.length : 0;
 
-    if (numTrees === 0) {
+    if (totalTrees === 0) {
       return {
         predictedClass: 0,
         confidence: 0,
         probabilities: [0.25, 0.25, 0.25, 0.25],
-        treeVotes: [0, 0, 0, 0],
+        agreeingTrees: 0,
+        totalTrees: 0,
+        treeVotesPerClass: [0, 0, 0, 0],
       };
     }
 
-    for (let t = 0; t < numTrees; t += 1) {
+    for (let t = 0; t < totalTrees; t += 1) {
       const tree = trees[t];
       let node = 0;
 
@@ -948,10 +1007,10 @@
           bestTreeCls = c;
         }
       }
-      treeVotes[bestTreeCls] += 1;
+      treeVotesPerClass[bestTreeCls] += 1;
     }
 
-    const probabilities = classProbSums.map((sumVal) => sumVal / numTrees);
+    const probabilities = classProbSums.map((sumVal) => sumVal / totalTrees);
     let predictedClass = 0;
     for (let c = 1; c < 4; c += 1) {
       if (probabilities[c] > probabilities[predictedClass]) {
@@ -963,8 +1022,188 @@
       predictedClass,
       confidence: probabilities[predictedClass],
       probabilities,
-      treeVotes,
+      agreeingTrees: treeVotesPerClass[predictedClass],
+      totalTrees,
+      treeVotesPerClass,
     };
+  }
+
+  function classifyRangePosition(value, rangeObj) {
+    const min = Number(rangeObj?.min ?? 0);
+    const max = Number(rangeObj?.max ?? 100);
+    const span = max - min || 1;
+    const ratio = Math.max(0, Math.min(1, (Number(value) - min) / span));
+
+    let category = "Sangat Tinggi";
+    if (ratio < 0.25) {
+      category = "Rendah";
+    } else if (ratio < 0.55) {
+      category = "Menengah";
+    } else if (ratio < 0.85) {
+      category = "Tinggi";
+    }
+
+    return { category, ratio };
+  }
+
+  function formatIdNumber(num) {
+    return Number(num).toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  }
+
+  function formatIdImportancePct(impValue) {
+    return `${(Number(impValue || 0) * 100).toFixed(1).replace(".", ",")}%`;
+  }
+
+  /**
+   * Menganalisis secara dinamis 3-4 fitur paling berpengaruh (`ram`, `battery_power`,
+   * `px_width`, `px_height`) terhadap posisi nilainya pada rentang min-max dataset
+   * beserta bobot feature importance dari JSON dalam 2-3 kalimat bahasa Indonesia.
+   *
+   * @param {Object<string, number>} inputMap
+   * @param {number} predictedClass
+   * @param {Object<string, {min:number, max:number, median:number}>} featureRanges
+   * @param {Array<{fitur:string, importance:number}>|Object<string, number>} featureImportance
+   * @returns {string}
+   */
+  function generateFactorExplanation(inputMap, predictedClass, featureRanges, featureImportance) {
+    const labelMap = state.data?.metadata?.label_kelas || DEFAULT_CLASS_LABELS;
+    const className = getClassLabel(predictedClass, labelMap);
+
+    const fiMap = {};
+    if (Array.isArray(featureImportance)) {
+      featureImportance.forEach((item) => {
+        if (item && item.fitur) {
+          fiMap[item.fitur] = Number(item.importance) || 0;
+        }
+      });
+    } else if (featureImportance && typeof featureImportance === "object") {
+      Object.entries(featureImportance).forEach(([k, v]) => {
+        fiMap[k] = Number(v) || 0;
+      });
+    }
+
+    const ramVal = Number(inputMap?.ram ?? 0);
+    const batVal = Number(inputMap?.battery_power ?? 0);
+    const pxW = Number(inputMap?.px_width ?? 0);
+    const pxH = Number(inputMap?.px_height ?? 0);
+    const scH = Number(inputMap?.sc_h ?? 0);
+    const fcVal = Number(inputMap?.fc ?? 0);
+
+    const ramPos = classifyRangePosition(ramVal, featureRanges?.ram);
+    const batPos = classifyRangePosition(batVal, featureRanges?.battery_power);
+    const pxWPos = classifyRangePosition(pxW, featureRanges?.px_width);
+    const pxHPos = classifyRangePosition(pxH, featureRanges?.px_height);
+
+    const resAvgRatio = (pxWPos.ratio + pxHPos.ratio) / 2;
+    let resCategory = "Sangat Tinggi";
+    if (resAvgRatio < 0.25) resCategory = "Rendah";
+    else if (resAvgRatio < 0.55) resCategory = "Menengah";
+    else if (resAvgRatio < 0.85) resCategory = "Tinggi";
+
+    const ramImpPct = formatIdImportancePct(fiMap.ram ?? 0.6329);
+    const batImpPct = formatIdImportancePct(fiMap.battery_power ?? 0.1107);
+    const resImpVal = (fiMap.px_width ?? 0.0848) + (fiMap.px_height ?? 0.0787);
+    const resImpPct = formatIdImportancePct(resImpVal);
+    const top4TotalPct = formatIdImportancePct(
+      (fiMap.ram ?? 0.6329) + (fiMap.battery_power ?? 0.1107) + resImpVal
+    );
+
+    const targetRatioCenter = Number(predictedClass) / 3;
+    const secondaryRatioAvg = (batPos.ratio + resAvgRatio) / 2;
+    const isSecondaryAligned = Math.abs(secondaryRatioAvg - targetRatioCenter) <= 0.36;
+
+    const sentence1 =
+      `Faktor utama: Kapasitas RAM sebesar ${formatIdNumber(ramVal)} MB (kategori ${ramPos.category}, bobot pengaruh ${ramImpPct}) menjadi pendorong utama perangkat masuk kelas ${className} (Kelas ${predictedClass}).`;
+
+    const sentence2 = isSecondaryAligned
+      ? `Keputusan ini diperkuat oleh daya baterai ${formatIdNumber(batVal)} mAh (kategori ${batPos.category}, bobot ${batImpPct}) serta resolusi layar ${formatIdNumber(pxW)} × ${formatIdNumber(pxH)} px (kategori ${resCategory}, bobot gabungan ${resImpPct}).`
+      : `Prediksi tersebut turut mempertimbangkan kombinasi daya baterai ${formatIdNumber(batVal)} mAh (kategori ${batPos.category}, bobot ${batImpPct}) dan resolusi layar ${formatIdNumber(pxW)} × ${formatIdNumber(pxH)} px (kategori ${resCategory}, bobot gabungan ${resImpPct}) pada pencabangan pohon keputusan.`;
+
+    const sentence3 =
+      `Keempat spesifikasi inti ini menyumbang ${top4TotalPct} dari total bobot keputusan model Hybrid GA-RF, sedangkan tinggi layar (${formatIdNumber(scH)} cm), kamera depan (${formatIdNumber(fcVal)} MP), dan konektivitas biner berperan sebagai penyesuai akhir.`;
+
+    return `${sentence1} ${sentence2} ${sentence3}`;
+  }
+
+  function clampToFeatureRange(rawVal, rangeObj) {
+    const min = Number(rangeObj?.min ?? 0);
+    const max = Number(rangeObj?.max ?? 100);
+    const fallback = Number(rangeObj?.median ?? min);
+    const parsed = Number(rawVal);
+    if (Number.isNaN(parsed)) return fallback;
+    return Math.min(max, Math.max(min, parsed));
+  }
+
+  function setFeatureControlValue(feat, rawVal, ranges) {
+    const range = ranges[feat] || { min: 0, max: 100, median: 50 };
+    const meta = FEATURE_META[feat] || { isBinary: false, step: 1 };
+    const clamped = clampToFeatureRange(rawVal, range);
+
+    if (meta.isBinary) {
+      const binVal = Math.round(clamped) >= 1 ? 1 : 0;
+      const hiddenEl = byId(`num-${feat}`);
+      if (hiddenEl) hiddenEl.value = String(binVal);
+
+      document.querySelectorAll(`.binary-seg-btn[data-bin-feat="${feat}"]`).forEach((btn) => {
+        const isSelected = Number(btn.dataset.binVal) === binVal;
+        btn.classList.toggle("active", isSelected);
+        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      });
+      return;
+    }
+
+    const rngEl = byId(`rng-${feat}`);
+    const numEl = byId(`num-${feat}`);
+    if (numEl) numEl.value = String(clamped);
+    if (rngEl) {
+      const sliderVal = meta.step >= 1 ? Math.round(clamped) : clamped;
+      rngEl.value = String(sliderVal);
+    }
+  }
+
+  function readFeatureControlValue(feat, rangeObj) {
+    const numEl = byId(`num-${feat}`);
+    if (!numEl || String(numEl.value).trim() === "") {
+      return Number(rangeObj?.median ?? 0);
+    }
+    return clampToFeatureRange(numEl.value, rangeObj);
+  }
+
+  function setActivePresetButton(presetKey) {
+    document.querySelectorAll("#custom-preset-group .preset-btn[data-preset]").forEach((btn) => {
+      const isMatch = Boolean(presetKey) && btn.dataset.preset === presetKey;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", isMatch ? "true" : "false");
+    });
+  }
+
+  function applyCustomPreset(presetKey) {
+    if (!state.data) return;
+    const exportModel = state.data.model_trees_export;
+    const features = exportModel?.features || [];
+    const ranges = exportModel?.feature_ranges || {};
+
+    if (presetKey === "reset") {
+      features.forEach((feat) => {
+        const med = ranges[feat]?.median ?? 0;
+        setFeatureControlValue(feat, med, ranges);
+      });
+      setActivePresetButton("reset");
+      runCustomPrediction();
+      return;
+    }
+
+    const presetValues = CUSTOM_PRESETS[presetKey];
+    if (!presetValues) return;
+
+    features.forEach((feat) => {
+      const targetVal =
+        presetValues[feat] !== undefined ? presetValues[feat] : (ranges[feat]?.median ?? 0);
+      setFeatureControlValue(feat, targetVal, ranges);
+    });
+
+    setActivePresetButton(presetKey);
+    runCustomPrediction();
   }
 
   function initCustomSimulator(data) {
@@ -975,23 +1214,41 @@
     const ranges = exportModel.feature_ranges || {};
     const trees = exportModel.trees || [];
 
-    byId("kustom-feature-count-note").textContent =
-      `Hanya ${features.length} Fitur Terpilih GA • Default: Median`;
-    byId("kustom-trees-badge").textContent = `${trees.length} Decision Trees`;
+    const numericFeatures = features
+      .filter((f) => !(FEATURE_META[f]?.isBinary))
+      .sort((a, b) => {
+        const idxA = NUMERIC_DISPLAY_ORDER.indexOf(a);
+        const idxB = NUMERIC_DISPLAY_ORDER.indexOf(b);
+        return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+      });
 
-    const gridEl = byId("kustom-inputs-grid");
-    gridEl.innerHTML = features
+    const binaryFeatures = features
+      .filter((f) => Boolean(FEATURE_META[f]?.isBinary))
+      .sort((a, b) => {
+        const idxA = BINARY_DISPLAY_ORDER.indexOf(a);
+        const idxB = BINARY_DISPLAY_ORDER.indexOf(b);
+        return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+      });
+
+    byId("kustom-feature-count-note").textContent =
+      `${numericFeatures.length} Fitur Numerik (Slider + Angka) • ${binaryFeatures.length} Fitur Biner (Tidak / Ya)`;
+    byId("kustom-trees-badge").textContent = `${trees.length} Pohon Keputusan`;
+
+    const numericCardsHtml = numericFeatures
       .map((feat) => {
         const range = ranges[feat] || { min: 0, max: 100, median: 50 };
         const meta = FEATURE_META[feat] || { label: feat, unit: "", step: 1, isBinary: false };
-        const stepVal = meta.step || (Number.isInteger(range.min) && Number.isInteger(range.max) ? 1 : 0.1);
-        const unitLabel = meta.unit ? ` (${meta.unit})` : meta.isBinary ? " (0 = Tidak, 1 = Ya)" : "";
+        const stepVal = meta.step || 1;
+        const unitHtml = meta.unit
+          ? ` <span class="input-control-card__unit">(${escapeHtml(meta.unit)})</span>`
+          : "";
+        const initSliderVal = stepVal >= 1 ? Math.round(Number(range.median)) : range.median;
 
         return `
           <div class="input-control-card">
             <div class="input-control-card__top">
               <label for="num-${escapeHtml(feat)}" class="input-control-card__label">
-                ${escapeHtml(meta.label)}${escapeHtml(unitLabel)}
+                ${escapeHtml(meta.label)}${unitHtml}
               </label>
               <span class="input-control-card__code">${escapeHtml(feat)}</span>
             </div>
@@ -1004,7 +1261,8 @@
                 min="${range.min}"
                 max="${range.max}"
                 step="${stepVal}"
-                value="${range.median}"
+                value="${initSliderVal}"
+                aria-label="${escapeHtml(meta.label)}"
               />
               <input
                 type="number"
@@ -1018,145 +1276,194 @@
               />
             </div>
             <div class="input-control-card__minmax">
-              <span>Min: ${range.min}</span>
-              <span>Median: ${range.median}</span>
-              <span>Maks: ${range.max}</span>
+              <span>Min: ${formatIdNumber(range.min)}</span>
+              <span>Median: ${formatIdNumber(range.median)}</span>
+              <span>Maks: ${formatIdNumber(range.max)}</span>
             </div>
           </div>
         `;
       })
       .join("");
 
-    // Sinkronisasi 2 arah antara slider dan input angka + inferensi instan
-    features.forEach((feat) => {
+    const binaryCardsHtml = binaryFeatures
+      .map((feat) => {
+        const range = ranges[feat] || { min: 0, max: 1, median: 0 };
+        const meta = FEATURE_META[feat] || { label: feat, unit: "", step: 1, isBinary: true };
+        const initBinVal = Math.round(Number(range.median)) >= 1 ? 1 : 0;
+
+        return `
+          <div class="input-control-card binary-control-card">
+            <div class="input-control-card__top">
+              <span class="input-control-card__label">${escapeHtml(meta.label)}</span>
+              <span class="input-control-card__code">${escapeHtml(feat)}</span>
+            </div>
+            <input type="hidden" id="num-${escapeHtml(feat)}" data-feat="${escapeHtml(feat)}" value="${initBinVal}" />
+            <div class="binary-seg-group" role="group" aria-label="${escapeHtml(meta.label)}">
+              <button
+                type="button"
+                class="binary-seg-btn ${initBinVal === 0 ? "active" : ""}"
+                data-bin-feat="${escapeHtml(feat)}"
+                data-bin-val="0"
+                aria-pressed="${initBinVal === 0 ? "true" : "false"}"
+              >
+                Tidak
+              </button>
+              <button
+                type="button"
+                class="binary-seg-btn ${initBinVal === 1 ? "active" : ""}"
+                data-bin-feat="${escapeHtml(feat)}"
+                data-bin-val="1"
+                aria-pressed="${initBinVal === 1 ? "true" : "false"}"
+              >
+                Ya
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const gridEl = byId("kustom-inputs-grid");
+    gridEl.innerHTML = `
+      <div class="inputs-group-block">
+        <div class="inputs-group-block__label">
+          <span>Spesifikasi Utama Numerik (${numericFeatures.length} Fitur)</span>
+          <span>Geser slider atau ketik angka</span>
+        </div>
+        <div class="custom-inputs-grid">
+          ${numericCardsHtml}
+        </div>
+      </div>
+      <div class="inputs-group-block">
+        <div class="inputs-group-block__label">
+          <span>Dukungan Konektivitas Biner (${binaryFeatures.length} Fitur)</span>
+          <span>Pilih Tidak (0) / Ya (1)</span>
+        </div>
+        <div class="binary-inputs-grid">
+          ${binaryCardsHtml}
+        </div>
+      </div>
+    `;
+
+    // Sinkronisasi 2 arah untuk 6 fitur numerik + Live Update
+    numericFeatures.forEach((feat) => {
       const rngEl = byId(`rng-${feat}`);
       const numEl = byId(`num-${feat}`);
       const range = ranges[feat] || { min: 0, max: 100, median: 50 };
 
       rngEl?.addEventListener("input", () => {
-        numEl.value = rngEl.value;
+        if (numEl) numEl.value = rngEl.value;
+        setActivePresetButton(null);
         runCustomPrediction();
       });
 
       numEl?.addEventListener("input", () => {
+        setActivePresetButton(null);
+        if (String(numEl.value).trim() === "") return;
         const parsed = Number(numEl.value);
         if (!Number.isNaN(parsed)) {
-          const clamped = Math.min(range.max, Math.max(range.min, parsed));
-          rngEl.value = String(clamped);
+          const clamped = clampToFeatureRange(parsed, range);
+          if (rngEl) rngEl.value = String(Math.round(clamped));
           runCustomPrediction();
         }
       });
 
       numEl?.addEventListener("blur", () => {
-        let parsed = Number(numEl.value);
-        if (Number.isNaN(parsed)) parsed = range.median;
-        parsed = Math.min(range.max, Math.max(range.min, parsed));
-        numEl.value = String(parsed);
-        rngEl.value = String(parsed);
+        setFeatureControlValue(feat, numEl.value, ranges);
         runCustomPrediction();
       });
     });
 
-    // Submit tombol "Prediksi Kelas Harga"
+    // Event klik Segmented Button (Tidak / Ya) untuk 3 fitur biner + Live Update
+    gridEl.querySelectorAll(".binary-seg-btn[data-bin-feat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const feat = btn.dataset.binFeat;
+        const val = Number(btn.dataset.binVal);
+        setFeatureControlValue(feat, val, ranges);
+        setActivePresetButton(null);
+        runCustomPrediction();
+      });
+    });
+
+    // Baris 4 Tombol Preset Cepat di bagian atas Tab B
+    document.querySelectorAll("#custom-preset-group .preset-btn[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyCustomPreset(btn.dataset.preset);
+      });
+    });
+
+    // Tombol manual "Prediksi Kelas Harga" pada form
     byId("form-simulasi-kustom")?.addEventListener("submit", (ev) => {
       ev.preventDefault();
-      runCustomPrediction();
-    });
-
-    // Reset ke nilai Median
-    byId("btn-reset-median")?.addEventListener("click", () => {
-      features.forEach((feat) => {
-        const med = ranges[feat]?.median ?? 0;
-        const rngEl = byId(`rng-${feat}`);
+      numericFeatures.forEach((feat) => {
         const numEl = byId(`num-${feat}`);
-        if (rngEl) rngEl.value = String(med);
-        if (numEl) numEl.value = String(med);
+        if (numEl) setFeatureControlValue(feat, numEl.value, ranges);
       });
-      runCustomPrediction();
+      runCustomPrediction(true);
     });
 
-    // Preset cepat dari profil sampel nyata kelas 0, 1, 2, 3
-    const presetClassMap = { low: 0, medium: 1, high: 2, very_high: 3 };
-    document.querySelectorAll(".chip-btn[data-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const targetClass = presetClassMap[btn.dataset.preset];
-        applyClassPreset(targetClass);
-      });
+    // Tombol sekunder "Reset (Nilai Median)" di bawah form
+    byId("btn-reset-median")?.addEventListener("click", () => {
+      applyCustomPreset("reset");
     });
 
-    // Jalankan prediksi awal dengan nilai default median
+    // Prediksi awal dengan nilai default Median
+    setActivePresetButton("reset");
     runCustomPrediction();
   }
 
-  function applyClassPreset(targetClass) {
-    if (!state.data) return;
-    const samples = state.data.sampel_uji || [];
-    const exportModel = state.data.model_trees_export;
-    const features = exportModel?.features || [];
-    const ranges = exportModel?.feature_ranges || {};
-
-    // Cari sampel nyata pada kelas tersebut yang diprediksi benar dengan keyakinan tertinggi
-    const candidates = samples.filter(
-      (s) => s.kelas_aktual === targetClass && s.prediksi_hybrid === targetClass
-    );
-    candidates.sort(
-      (a, b) =>
-        (b.probabilitas_hybrid?.[targetClass] || 0) -
-        (a.probabilitas_hybrid?.[targetClass] || 0)
-    );
-    const chosenSample = candidates[0] || samples.find((s) => s.kelas_aktual === targetClass);
-
-    features.forEach((feat) => {
-      const range = ranges[feat] || { min: 0, max: 100, median: 50 };
-      let val = range.median;
-      if (chosenSample && chosenSample.spesifikasi && chosenSample.spesifikasi[feat] !== undefined) {
-        val = chosenSample.spesifikasi[feat];
-      }
-      const rngEl = byId(`rng-${feat}`);
-      const numEl = byId(`num-${feat}`);
-      if (rngEl) rngEl.value = String(val);
-      if (numEl) numEl.value = String(val);
-    });
-
-    runCustomPrediction();
-  }
-
-  function runCustomPrediction() {
+  function runCustomPrediction(withManualPulse = false) {
     if (!state.data) return;
     const exportModel = state.data.model_trees_export;
     const labelMap = state.data.metadata.label_kelas || DEFAULT_CLASS_LABELS;
     const features = exportModel.features || [];
     const ranges = exportModel.feature_ranges || {};
     const trees = exportModel.trees || [];
+    const featureImportance = state.data.hybrid_ga_rf?.feature_importance || [];
 
-    const inputVector = features.map((feat) => {
-      const numEl = byId(`num-${feat}`);
-      const fallback = ranges[feat]?.median ?? 0;
-      const raw = numEl ? Number(numEl.value) : fallback;
-      return Number.isNaN(raw) ? fallback : raw;
+    const inputMap = {};
+    features.forEach((feat) => {
+      inputMap[feat] = readFeatureControlValue(feat, ranges[feat]);
     });
+
+    // Urutan pembacaan inputVector mengikuti model_trees_export.features secara ketat
+    const inputVector = features.map((feat) => inputMap[feat]);
 
     const result = predictFromTrees(inputVector, trees);
     const cls = result.predictedClass;
     const clsName = getClassLabel(cls, labelMap);
 
     const heroBox = byId("kustom-result-hero");
-    heroBox.className = `prediction-hero prediction-hero--class-${cls}`;
+    if (heroBox) {
+      heroBox.className = `prediction-hero prediction-hero--class-${cls}`;
+      if (withManualPulse) {
+        heroBox.classList.add("prediction-hero--pulse");
+        setTimeout(() => heroBox.classList.remove("prediction-hero--pulse"), 220);
+      }
+    }
 
     byId("kustom-pred-title").textContent = `Kelas ${cls} — ${clsName}`;
-    byId("kustom-pred-confidence").textContent =
-      `Keyakinan Ensemble: ${(result.confidence * 100).toFixed(2)}%`;
+    byId("kustom-pred-confidence").textContent = `${(result.confidence * 100).toFixed(1)}%`;
 
-    renderProbabilityBars(
-      byId("kustom-prob-bars"),
-      result.probabilities,
-      labelMap,
-      cls
+    const votesEl = byId("kustom-pred-votes");
+    if (votesEl) {
+      votesEl.textContent = `${result.agreeingTrees} / ${result.totalTrees} pohon sepakat`;
+    }
+
+    renderProbabilityBars(byId("kustom-prob-bars"), result.probabilities, labelMap, cls, {
+      digits: 1,
+    });
+
+    const explanationText = generateFactorExplanation(
+      inputMap,
+      cls,
+      ranges,
+      featureImportance
     );
-
-    const votesForWinner = result.treeVotes[cls] || 0;
-    byId("kustom-dominant-notes").innerHTML =
-      `<strong>Rincian Voting Pohon Keputusan:</strong> Sebanyak <strong>${votesForWinner} dari ${trees.length} pohon keputusan</strong> memilih mayoritas <strong>${escapeHtml(clsName)} (Kelas ${cls})</strong> secara instan di sisi klien.`;
+    const notesEl = byId("kustom-dominant-notes");
+    if (notesEl) {
+      notesEl.textContent = explanationText;
+    }
   }
 
   // ============================================================================
@@ -1246,8 +1553,9 @@
     }
   }
 
-  // Ekspor fungsi predictFromTrees ke window agar mudah diuji langsung lewat Console saat demo sidang
+  // Ekspor fungsi predictFromTrees & generateFactorExplanation ke window agar mudah diuji lewat Console saat demo
   window.predictFromTrees = predictFromTrees;
+  window.generateFactorExplanation = generateFactorExplanation;
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initApp);

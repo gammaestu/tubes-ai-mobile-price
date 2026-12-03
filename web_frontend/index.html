@@ -516,65 +516,135 @@
         <div id="tab-panel-kustom" class="tab-panel" role="tabpanel" aria-labelledby="tab-btn-kustom" hidden>
           <div class="custom-intro-bar">
             <p class="custom-intro-bar__text">
-              Masukkan kombinasi spesifikasi smartphone pada fitur terpilih hasil seleksi GA. Prediksi dieksekusi langsung di browser
-              menggunakan ekspor pohon keputusan (<code>model_trees_export</code>) tanpa memerlukan server back-end.
+              Simulasikan kombinasi spesifikasi smartphone pada <strong>9 fitur terpilih hasil seleksi GA</strong>. Inferensi dieksekusi
+              langsung secara <em>real-time</em> di sisi klien menggunakan 25 pohon keputusan (<code>model_trees_export</code>) tanpa server back-end.
             </p>
-            <div class="preset-group" aria-label="Preset Spesifikasi Cepat">
-              <span class="preset-group__label">Preset Cepat:</span>
-              <button type="button" class="chip-btn" data-preset="low">Entry-Level (Kelas 0)</button>
-              <button type="button" class="chip-btn" data-preset="medium">Mid-Range (Kelas 1)</button>
-              <button type="button" class="chip-btn" data-preset="high">Upper-Mid (Kelas 2)</button>
-              <button type="button" class="chip-btn" data-preset="very_high">Flagship (Kelas 3)</button>
-            </div>
+            <span class="live-indicator">
+              <span class="live-indicator__dot" aria-hidden="true"></span>
+              Live Client-Side Inference
+            </span>
           </div>
 
-          <div class="simulator-layout">
-            <!-- Form Input Slider & Angka Fitur Terpilih GA -->
-            <form id="form-simulasi-kustom" class="sim-subcard" novalidate>
+          <div class="simulator-layout simulator-layout--custom">
+            <!-- Kolom Kiri: Baris Preset Cepat + Form 9 Input Fitur Terpilih GA -->
+            <div class="custom-left-col">
+              <!-- Baris Tombol Preset Cepat -->
+              <div class="preset-bar-card" role="region" aria-label="Preset Spesifikasi Cepat">
+                <div class="preset-bar-card__header">
+                  <span class="preset-bar-card__title">Preset Cepat Spesifikasi</span>
+                  <span class="preset-bar-card__hint">Klik untuk mengisi otomatis &amp; menjalankan prediksi</span>
+                </div>
+                <div id="custom-preset-group" class="preset-buttons-row">
+                  <button type="button" id="btn-preset-low" class="preset-btn" data-preset="low">
+                    <span class="preset-btn__dot preset-btn__dot--0" aria-hidden="true"></span>
+                    <span class="preset-btn__body">
+                      <span class="preset-btn__name">Preset HP Murah</span>
+                      <span class="preset-btn__sub">Kelas 0 &bull; Low Cost</span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="btn-preset-medium" class="preset-btn" data-preset="medium">
+                    <span class="preset-btn__dot preset-btn__dot--1" aria-hidden="true"></span>
+                    <span class="preset-btn__body">
+                      <span class="preset-btn__name">Preset HP Menengah</span>
+                      <span class="preset-btn__sub">Kelas 1 &bull; Medium Cost</span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="btn-preset-flagship" class="preset-btn" data-preset="flagship">
+                    <span class="preset-btn__dot preset-btn__dot--3" aria-hidden="true"></span>
+                    <span class="preset-btn__body">
+                      <span class="preset-btn__name">Preset HP Flagship</span>
+                      <span class="preset-btn__sub">Kelas 3 &bull; Very High Cost</span>
+                    </span>
+                  </button>
+
+                  <button type="button" id="btn-preset-reset" class="preset-btn preset-btn--reset active" data-preset="reset">
+                    <span class="preset-btn__icon" aria-hidden="true">&#8635;</span>
+                    <span class="preset-btn__body">
+                      <span class="preset-btn__name">Reset (Nilai Median)</span>
+                      <span class="preset-btn__sub">Nilai Tengah Dataset</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Form Input Slider, Angka & Toggle 9 Fitur Terpilih GA -->
+              <form id="form-simulasi-kustom" class="sim-subcard" novalidate>
+                <div class="sim-subcard__header">
+                  <div>
+                    <h3 class="sim-subcard__title">Input Spesifikasi 9 Fitur Terpilih GA</h3>
+                    <span id="kustom-feature-count-note" class="text-muted-sm">6 Fitur Numerik (Slider + Angka) &bull; 3 Fitur Biner (Tidak / Ya)</span>
+                  </div>
+                  <span class="live-update-pill">Live Update Aktif</span>
+                </div>
+
+                <div id="kustom-inputs-grid" class="custom-inputs-sections">
+                  <!-- Elemen 6 slider numerik + 3 toggle biner dibuat dinamis oleh app.js -->
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" id="btn-prediksi-kustom" class="btn btn--primary btn--lg">
+                    Prediksi Kelas Harga
+                  </button>
+                  <button type="button" id="btn-reset-median" class="btn btn--secondary">
+                    Reset (Nilai Median)
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Kolom Kanan (Sticky): Kartu Hasil Prediksi & Penjelasan Faktor Utama -->
+            <aside class="sim-subcard sim-subcard--result sim-subcard--sticky" aria-live="polite">
               <div class="sim-subcard__header">
-                <h3 class="sim-subcard__title">Input Spesifikasi Fitur Terpilih GA</h3>
-                <span id="kustom-feature-count-note" class="text-muted-sm">Default: Nilai Median Dataset</span>
+                <h3 class="sim-subcard__title">Hasil Prediksi Spesifikasi Kustom</h3>
+                <span id="kustom-trees-badge" class="count-pill count-pill--kept">25 Pohon Keputusan</span>
               </div>
 
-              <div id="kustom-inputs-grid" class="custom-inputs-grid">
-                <!-- Elemen slider + angka dibuat dinamis oleh app.js dari model_trees_export -->
+              <!-- 1. Badge Besar Kelas Harga + 2. Keyakinan & Suara Mayoritas Pohon Berdampingan -->
+              <div id="kustom-result-hero" class="prediction-hero prediction-hero--class-1">
+                <span class="prediction-hero__eyebrow">Kelas Harga Hasil Prediksi</span>
+                <div id="kustom-pred-badge" class="prediction-hero__badge">
+                  <span id="kustom-pred-title" class="prediction-hero__class">Kelas --</span>
+                </div>
+
+                <div class="prediction-metrics-duo">
+                  <div class="prediction-metric-box">
+                    <span class="prediction-metric-box__label">Persentase Keyakinan</span>
+                    <strong id="kustom-pred-confidence" class="prediction-metric-box__value">--%</strong>
+                    <span class="prediction-metric-box__sub">Rata-rata Soft Voting</span>
+                  </div>
+
+                  <div class="prediction-metric-box">
+                    <span class="prediction-metric-box__label">Suara Mayoritas Pohon</span>
+                    <strong id="kustom-pred-votes" class="prediction-metric-box__value">-- / 25 pohon sepakat</strong>
+                    <span class="prediction-metric-box__sub">Konsensus Ensemble RF</span>
+                  </div>
+                </div>
               </div>
 
-              <div class="form-actions">
-                <button type="submit" id="btn-prediksi-kustom" class="btn btn--primary btn--lg">
-                  Prediksi Kelas Harga
-                </button>
-                <button type="button" id="btn-reset-median" class="btn btn--secondary">
-                  Reset ke Median
-                </button>
-              </div>
-            </form>
-
-            <!-- Panel Output Prediksi Kustom -->
-            <div class="sim-subcard sim-subcard--result">
-              <div class="sim-subcard__header">
-                <h3 class="sim-subcard__title">Hasil Inferensi Pohon Keputusan (Client-Side)</h3>
-                <span id="kustom-trees-badge" class="count-pill count-pill--kept">25 Decision Trees</span>
-              </div>
-
-              <div id="kustom-result-hero" class="prediction-hero prediction-hero--class-2">
-                <span class="prediction-hero__eyebrow">Estimasi Kelas Harga Smartphone</span>
-                <div id="kustom-pred-title" class="prediction-hero__class">Kelas --</div>
-                <div id="kustom-pred-confidence" class="prediction-hero__conf">Keyakinan Ensemble: --%</div>
-              </div>
-
+              <!-- 3. 4 Progress Bar Probabilitas dengan Highlight Pemenang -->
               <div class="prob-section">
-                <h4 class="prob-section__title">Distribusi Probabilitas Ensemble (Kelas 0 &ndash; 3):</h4>
+                <div class="prob-section__header">
+                  <h4 class="prob-section__title">Probabilitas per Kelas Harga:</h4>
+                  <span class="prob-section__hint">Kelas tertinggi disorot otomatis</span>
+                </div>
                 <div id="kustom-prob-bars" class="prob-bars">
                   <!-- Bar probabilitas 4 kelas diisi oleh app.js -->
                 </div>
               </div>
 
-              <div id="kustom-dominant-notes" class="dominant-summary">
-                Sesuaikan slider spesifikasi (seperti <code>ram</code>, <code>battery_power</code>, dan resolusi layar), lalu klik
-                <strong>Prediksi Kelas Harga</strong> untuk mengamati perubahan probabilitas secara instan.
+              <!-- 4. Penjelasan Singkat Faktor Utama -->
+              <div class="factor-explanation-box">
+                <div class="factor-explanation-box__header">
+                  <span class="factor-explanation-box__badge">Analisis Faktor Utama</span>
+                  <span class="factor-explanation-box__meta">Bobot Feature Importance GA-RF</span>
+                </div>
+                <p id="kustom-dominant-notes" class="dominant-summary">
+                  Sesuaikan slider atau pilih salah satu preset di sebelah kiri untuk melihat analisis faktor pendorong kelas harga secara otomatis.
+                </p>
               </div>
-            </div>
+            </aside>
           </div>
         </div>
       </div>
